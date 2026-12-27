@@ -1,9 +1,10 @@
-import { getCurrentUser, requireProjectAccess } from "@/lib/auth/session";
+import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 import { notFound, redirect } from "next/navigation";
 import { KanbanBoard } from "@/components/issues/kanban-board";
 import { OnboardingTour } from "@/components/onboarding/onboarding-tour";
 import { ISSUE_STATUSES } from "@/lib/constants";
+import type { ProjectRole } from "@prisma/client";
 
 interface BoardPageProps {
   params: Promise<{
@@ -42,6 +43,10 @@ export default async function ProjectBoardPage({ params }: BoardPageProps) {
           select: { id: true, imageUrl: true },
           orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         },
+        members: {
+          select: { userId: true, role: true },
+        },
+        repository: true,
       },
     }),
   ]);
@@ -52,18 +57,22 @@ export default async function ProjectBoardPage({ params }: BoardPageProps) {
     notFound();
   }
 
-  // Role, columns, and repository are independent — run in parallel.
-  // requireProjectAccess reuses the cached getCurrentUser (single user query).
-  const [access, columns, repo] = await Promise.all([
-    requireProjectAccess(project.id).catch(() => null),
-    getBoardColumns(project.id),
-    prisma.projectRepository
-      ? prisma.projectRepository.findUnique({ where: { projectId: project.id } }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  // Compute user's role in memory from cached workspaceMembers + project.members (0 extra DB queries)
+  const wsMembership = user.workspaceMembers.find(
+    (wm) => wm.workspaceId === project.workspaceId
+  );
+  const projectMember = project.members.find((m) => m.userId === user.id);
 
-  // Determine user's role on this project (OWNER, EDITOR, VIEWER)
-  const userRole = access?.projectRole ?? "VIEWER";
+  let userRole: ProjectRole = "VIEWER";
+  if (wsMembership?.role === "OWNER" || wsMembership?.role === "ADMIN") {
+    userRole = "OWNER";
+  } else if (projectMember) {
+    userRole = projectMember.role;
+  } else if (wsMembership && !project.isPrivate) {
+    userRole = wsMembership.role === "VIEWER" ? "VIEWER" : "EDITOR";
+  }
+
+  const [columns, repo] = [await getBoardColumns(project.id), project.repository];
 
   return (
     <div className="flex h-full flex-col">

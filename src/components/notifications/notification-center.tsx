@@ -37,8 +37,14 @@ export function NotificationCenter() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const lastFetchedAtRef = useRef<number>(0);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastFetchedAtRef.current < 15000) {
+      return;
+    }
+    lastFetchedAtRef.current = now;
     try {
       const res = await getUserNotifications();
       setNotifications(res.notifications as NotificationItem[]);
@@ -49,20 +55,28 @@ export function NotificationCenter() {
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 10000); // Poll every 10s
+    fetchNotifications(true);
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchNotifications(true);
+      }
+    }, 60000); // Poll every 60s when tab is visible
 
     const handleCustomEvent = () => {
-      fetchNotifications();
+      fetchNotifications(true);
+    };
+
+    const handleFocus = () => {
+      fetchNotifications(false);
     };
 
     window.addEventListener("workflow_notification_updated", handleCustomEvent);
-    window.addEventListener("focus", handleCustomEvent);
+    window.addEventListener("focus", handleFocus);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener("workflow_notification_updated", handleCustomEvent);
-      window.removeEventListener("focus", handleCustomEvent);
+      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 

@@ -22,14 +22,10 @@ export type UpdateDiscussionChannelInput = z.infer<typeof updateDiscussionChanne
 export type SendDiscussionMessageInput = z.infer<typeof sendDiscussionMessageSchema>;
 
 /**
- * Returns all discussion channels within a workspace, grouped into:
- * 1. Workspace-wide general channels (projectId: null)
- * 2. Project-scoped channels (grouped by project key / name)
- * Includes unread message counts for the current user.
+ * Pure DB query for workspace channels + per-user unread counts.
+ * Safe to call inside unstable_cache when membership has already been verified.
  */
-export async function getWorkspaceChannels(workspaceId: string) {
-  const { user } = await requireWorkspaceMember(workspaceId);
-
+export async function fetchWorkspaceChannelsForUser(workspaceId: string, userId: string) {
   let channels = await prisma.discussionChannel.findMany({
     where: { workspaceId },
     include: {
@@ -43,7 +39,7 @@ export async function getWorkspaceChannels(workspaceId: string) {
         },
       },
       reads: {
-        where: { userId: user.id },
+        where: { userId },
       },
       _count: {
         select: {
@@ -80,7 +76,7 @@ export async function getWorkspaceChannels(workspaceId: string) {
     await prisma.discussionMessage.create({
       data: {
         channelId: generalChannel.id,
-        authorId: user.id,
+        authorId: userId,
         content: "👋 Welcome to **Discussions**! Channels are organized by workspace and projects. You can chat, reply in threads, and turn any message into a tracked Issue with one click.",
       },
     });
@@ -98,7 +94,7 @@ export async function getWorkspaceChannels(workspaceId: string) {
           },
         },
         reads: {
-          where: { userId: user.id },
+          where: { userId },
         },
         _count: {
           select: {
@@ -119,9 +115,9 @@ export async function getWorkspaceChannels(workspaceId: string) {
       const unreadCounts = await prisma.$queryRaw<Array<{ channelId: string; count: number }>>`
         SELECT dm."channelId", COUNT(*)::int as count
         FROM "DiscussionMessage" dm
-        LEFT JOIN "UserChannelRead" ucr ON ucr."channelId" = dm."channelId" AND ucr."userId" = ${user.id}
+        LEFT JOIN "UserChannelRead" ucr ON ucr."channelId" = dm."channelId" AND ucr."userId" = ${userId}
         WHERE dm."channelId" = ANY(${channelIds})
-          AND dm."authorId" != ${user.id}
+          AND dm."authorId" != ${userId}
           AND (ucr."lastReadAt" IS NULL OR dm."createdAt" > ucr."lastReadAt")
         GROUP BY dm."channelId";
       `;
@@ -165,6 +161,17 @@ export async function getWorkspaceChannels(workspaceId: string) {
     workspaceChannels,
     projectGroups: Object.values(projectGroups),
   };
+}
+
+/**
+ * Returns all discussion channels within a workspace, grouped into:
+ * 1. Workspace-wide general channels (projectId: null)
+ * 2. Project-scoped channels (grouped by project key / name)
+ * Includes unread message counts for the current user.
+ */
+export async function getWorkspaceChannels(workspaceId: string) {
+  const { user } = await requireWorkspaceMember(workspaceId);
+  return fetchWorkspaceChannelsForUser(workspaceId, user.id);
 }
 
 /**

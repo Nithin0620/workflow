@@ -95,31 +95,49 @@ export async function getWorkspaceAnalytics(options: AnalyticsFilterOptions): Pr
   try {
     const { workspaceId, projectId, timeRangeDays = 30, userId } = options;
 
-    if (userId) {
-      // API-token caller — verify membership directly against the DB
-      const membership = await prisma.workspaceMember.findUnique({
-        where: {
-          workspaceId_userId: {
-            workspaceId,
-            userId,
+    // Verify membership and fetch workspace metadata in parallel
+    const [workspace, forbiddenErr] = await Promise.all([
+      prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          projects: {
+            select: { id: true, name: true, key: true },
           },
         },
+      }),
+      userId
+        ? prisma.workspaceMember
+            .findUnique({
+              where: {
+                workspaceId_userId: {
+                  workspaceId,
+                  userId,
+                },
+              },
+              select: { id: true },
+            })
+            .then((membership) => {
+              if (!membership) {
+                throw new Error("Forbidden: You are not a member of this workspace.");
+              }
+            })
+        : requireWorkspaceMember(workspaceId),
+    ])
+      .then(([ws]) => [ws, null] as const)
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.startsWith("Forbidden:")) {
+          return [null, msg] as const;
+        }
+        throw err;
       });
-      if (!membership) {
-        return { success: false, error: "Forbidden: You are not a member of this workspace." };
-      }
-    } else {
-      await requireWorkspaceMember(workspaceId);
-    }
 
-    const workspace = await prisma.workspace.findUnique({
-      where: { id: workspaceId },
-      include: {
-        projects: {
-          select: { id: true, name: true, key: true },
-        },
-      },
-    });
+    if (forbiddenErr) {
+      return { success: false, error: forbiddenErr };
+    }
 
     if (!workspace) {
       return { success: false, error: "Workspace not found" };
@@ -132,17 +150,30 @@ export async function getWorkspaceAnalytics(options: AnalyticsFilterOptions): Pr
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - timeRangeDays);
 
-    // Fetch issues and Git links in parallel
+    // Fetch only needed issue fields and Git link statuses in parallel (omit descriptions & JSON details)
     const [allIssues, gitLinks] = await Promise.all([
       prisma.issue.findMany({
         where: {
           projectId: { in: projectFilter },
         },
-        include: {
+        select: {
+          id: true,
+          projectKey: true,
+          issueNumber: true,
+          title: true,
+          status: true,
+          priority: true,
+          estimate: true,
+          createdAt: true,
+          updatedAt: true,
           assignee: { select: { id: true, name: true, image: true, email: true } },
           activityLogs: {
             where: {
               action: { in: ["ISSUE_MOVED", "STATUS_UPDATED", "ISSUE_CREATED"] },
+            },
+            select: {
+              action: true,
+              createdAt: true,
             },
             orderBy: { createdAt: "asc" },
           },
@@ -151,6 +182,10 @@ export async function getWorkspaceAnalytics(options: AnalyticsFilterOptions): Pr
       prisma.issueGitLink.findMany({
         where: {
           issue: { projectId: { in: projectFilter } },
+        },
+        select: {
+          type: true,
+          status: true,
         },
       }),
     ]);

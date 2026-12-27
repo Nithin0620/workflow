@@ -29,8 +29,8 @@ function buildTransporter() {
  * SMTP is not configured so invite flows keep working with a copy-paste link.
  */
 export async function sendInviteEmail(opts: {
-  workspace: Workspace;
-  inviter: User;
+  workspace: Pick<Workspace, "name">;
+  inviter: Pick<User, "name" | "email">;
   invite: WorkspaceInvite;
 }): Promise<boolean> {
   const { workspace, inviter, invite } = opts;

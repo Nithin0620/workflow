@@ -42,14 +42,16 @@ export async function GET(req: Request | NextRequest, context: RouteContext) {
       return apiNotFound("Channel not found");
     }
 
-    const membership = await prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: channel.workspaceId,
-          userId: user.id,
+    const membership =
+      user.workspaceMembers?.find((wm) => wm.workspaceId === channel.workspaceId) ??
+      (await prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: channel.workspaceId,
+            userId: user.id,
+          },
         },
-      },
-    });
+      }));
 
     if (!membership) {
       return apiNotFound("Channel not found or access denied");
@@ -127,14 +129,16 @@ export async function POST(req: Request | NextRequest, context: RouteContext) {
       return apiNotFound("Channel not found");
     }
 
-    const membership = await prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: channel.workspaceId,
-          userId: user.id,
+    const membership =
+      user.workspaceMembers?.find((wm) => wm.workspaceId === channel.workspaceId) ??
+      (await prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: channel.workspaceId,
+            userId: user.id,
+          },
         },
-      },
-    });
+      }));
 
     if (!membership) {
       return apiNotFound("Channel not found or access denied");

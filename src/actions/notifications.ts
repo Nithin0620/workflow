@@ -1,7 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/db/prisma";
-import { getCurrentUser, requireAuth } from "@/lib/auth/session";
+import { getSessionUserId, requireSessionUserId } from "@/lib/auth/session";
 import { sendPushNotification } from "@/lib/push";
 import { sendNotificationEmail } from "@/lib/email";
 import { revalidatePath } from "next/cache";
@@ -10,18 +10,19 @@ import { revalidatePath } from "next/cache";
  * Fetches recent notifications for the authenticated user
  */
 export async function getUserNotifications() {
-  const user = await getCurrentUser();
-  if (!user) return { notifications: [], unreadCount: 0 };
+  const userId = await getSessionUserId();
+  if (!userId) return { notifications: [], unreadCount: 0 };
 
-  const notifications = await prisma.notification.findMany({
-    where: { userId: user.id },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  });
-
-  const unreadCount = await prisma.notification.count({
-    where: { userId: user.id, isRead: false },
-  });
+  const [notifications, unreadCount] = await Promise.all([
+    prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    prisma.notification.count({
+      where: { userId, isRead: false },
+    }),
+  ]);
 
   return { notifications, unreadCount };
 }
@@ -30,13 +31,14 @@ export async function getUserNotifications() {
  * Marks a specific notification as read
  */
 export async function markNotificationAsRead(notificationId: string) {
-  const user = await requireAuth();
+  const userId = await requireSessionUserId();
 
   const notification = await prisma.notification.findUnique({
     where: { id: notificationId },
+    select: { id: true, userId: true },
   });
 
-  if (!notification || notification.userId !== user.id) {
+  if (!notification || notification.userId !== userId) {
     return { error: "Notification not found." };
   }
 
@@ -52,10 +54,10 @@ export async function markNotificationAsRead(notificationId: string) {
  * Marks all notifications as read for current user
  */
 export async function markAllNotificationsAsRead() {
-  const user = await requireAuth();
+  const userId = await requireSessionUserId();
 
   await prisma.notification.updateMany({
-    where: { userId: user.id, isRead: false },
+    where: { userId, isRead: false },
     data: { isRead: true },
   });
 
@@ -83,9 +85,10 @@ export async function createUserNotification(input: {
       },
     });
 
-    // ponytail: synchronous fan-out. Swap for a job queue (e.g. DB-triggered
-    // worker) if per-event latency ever matters at scale.
-    await dispatchExternalChannels(input);
+    // Fire-and-forget external channels (push + SMTP email) so they never block request latency
+    void dispatchExternalChannels(input).catch((err) => {
+      console.error("[Notification] External channel dispatch failed:", err);
+    });
 
     return record;
   } catch (err) {

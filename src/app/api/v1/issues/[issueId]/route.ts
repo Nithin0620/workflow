@@ -22,7 +22,11 @@ async function getIssueId(context: RouteContext): Promise<string> {
   return resolved.issueId;
 }
 
-async function checkIssueAccess(issueId: string, userId: string) {
+async function checkIssueAccess(
+  issueId: string,
+  userId: string,
+  cachedWorkspaceMembers?: Array<{ workspaceId: string; role: string }>
+) {
   const issue = await prisma.issue.findUnique({
     where: { id: issueId },
     include: {
@@ -38,14 +42,16 @@ async function checkIssueAccess(issueId: string, userId: string) {
 
   if (!issue) return null;
 
-  const workspaceMember = await prisma.workspaceMember.findUnique({
-    where: {
-      workspaceId_userId: {
-        workspaceId: issue.project.workspaceId,
-        userId,
+  const workspaceMember =
+    cachedWorkspaceMembers?.find((wm) => wm.workspaceId === issue.project.workspaceId) ??
+    (await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: issue.project.workspaceId,
+          userId,
+        },
       },
-    },
-  });
+    }));
 
   if (!workspaceMember) return null;
 
@@ -76,7 +82,7 @@ export async function GET(req: Request | NextRequest, context: RouteContext) {
     }
 
     const issueId = await getIssueId(context);
-    const access = await checkIssueAccess(issueId, user.id);
+    const access = await checkIssueAccess(issueId, user.id, user.workspaceMembers);
 
     if (!access || !access.effectiveRole) {
       return apiNotFound("Issue not found or access denied");
@@ -185,7 +191,7 @@ export async function PATCH(req: Request | NextRequest, context: RouteContext) {
     }
 
     const issueId = await getIssueId(context);
-    const access = await checkIssueAccess(issueId, user.id);
+    const access = await checkIssueAccess(issueId, user.id, user.workspaceMembers);
 
     if (!access || !access.effectiveRole) {
       return apiNotFound("Issue not found or access denied");
@@ -404,7 +410,7 @@ export async function DELETE(req: Request | NextRequest, context: RouteContext) 
     }
 
     const issueId = await getIssueId(context);
-    const access = await checkIssueAccess(issueId, user.id);
+    const access = await checkIssueAccess(issueId, user.id, user.workspaceMembers);
 
     if (!access || !access.effectiveRole) {
       return apiNotFound("Issue not found or access denied");

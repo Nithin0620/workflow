@@ -22,7 +22,11 @@ async function getProjectId(context: RouteContext): Promise<string> {
   return resolved.projectId;
 }
 
-async function checkProjectRole(projectId: string, userId: string) {
+async function checkProjectRole(
+  projectId: string,
+  userId: string,
+  cachedWorkspaceMembers?: Array<{ workspaceId: string; role: string }>
+) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
@@ -34,14 +38,16 @@ async function checkProjectRole(projectId: string, userId: string) {
 
   if (!project) return null;
 
-  const workspaceMember = await prisma.workspaceMember.findUnique({
-    where: {
-      workspaceId_userId: {
-        workspaceId: project.workspaceId,
-        userId,
+  const workspaceMember =
+    cachedWorkspaceMembers?.find((wm) => wm.workspaceId === project.workspaceId) ??
+    (await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: project.workspaceId,
+          userId,
+        },
       },
-    },
-  });
+    }));
 
   if (!workspaceMember) return null;
 
@@ -73,7 +79,7 @@ export async function GET(req: Request | NextRequest, context: RouteContext) {
     }
 
     const projectId = await getProjectId(context);
-    const access = await checkProjectRole(projectId, user.id);
+    const access = await checkProjectRole(projectId, user.id, user.workspaceMembers);
 
     if (!access || !access.effectiveRole) {
       return apiNotFound("Project not found or access denied");
@@ -205,7 +211,7 @@ export async function POST(req: Request | NextRequest, context: RouteContext) {
     }
 
     const projectId = await getProjectId(context);
-    const access = await checkProjectRole(projectId, user.id);
+    const access = await checkProjectRole(projectId, user.id, user.workspaceMembers);
 
     if (!access || !access.effectiveRole) {
       return apiNotFound("Project not found or access denied");

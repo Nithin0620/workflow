@@ -1,4 +1,4 @@
-import { requireWorkspaceMember } from "@/lib/auth/session";
+import { getCurrentUser, requireWorkspaceMember } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 import { WorkspaceCodeGraphClient } from "@/components/code-graph/workspace-code-graph-client";
 
@@ -19,35 +19,38 @@ export default async function WorkspaceGraphPage({
   const { orgSlug, workspaceSlug } = await params;
   const search = searchParams ? await searchParams : {};
 
-  const workspace = await prisma.workspace.findFirst({
-    where: {
-      slug: workspaceSlug,
-      organization: { slug: orgSlug },
-    },
-    include: {
-      projects: {
-        include: {
-          lead: { select: { name: true, email: true } },
-          _count: { select: { issues: true } },
-          banners: {
-            select: { id: true, imageUrl: true },
-            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-          },
-          repository: {
-            select: {
-              id: true,
-              repoOwner: true,
-              repoName: true,
-              repoUrl: true,
-              defaultBranch: true,
-              status: true,
+  const [, workspace] = await Promise.all([
+    getCurrentUser(),
+    prisma.workspace.findFirst({
+      where: {
+        slug: workspaceSlug,
+        organization: { slug: orgSlug },
+      },
+      include: {
+        projects: {
+          include: {
+            lead: { select: { name: true, email: true } },
+            _count: { select: { issues: true } },
+            banners: {
+              select: { id: true, imageUrl: true },
+              orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            },
+            repository: {
+              select: {
+                id: true,
+                repoOwner: true,
+                repoName: true,
+                repoUrl: true,
+                defaultBranch: true,
+                status: true,
+              },
             },
           },
+          orderBy: { createdAt: "desc" },
         },
-        orderBy: { createdAt: "desc" },
       },
-    },
-  });
+    }),
+  ]);
 
   if (!workspace) {
     return <div className="p-8 text-neutral-400">Workspace not found</div>;

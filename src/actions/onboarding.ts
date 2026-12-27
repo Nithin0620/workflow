@@ -1,15 +1,15 @@
 "use server";
 
 import { prisma } from "@/lib/db/prisma";
-import { requireAuth } from "@/lib/auth/session";
+import { requireSessionUserId } from "@/lib/auth/session";
 
 /**
  * Whether the current user has already seen (or skipped) a given tour.
  */
 export async function getTourState(tourId: string) {
-  const user = await requireAuth();
+  const userId = await requireSessionUserId();
   const row = await prisma.tourProgress.findUnique({
-    where: { userId_tourId: { userId: user.id, tourId } },
+    where: { userId_tourId: { userId, tourId } },
     select: { id: true },
   });
   return { success: true, seen: Boolean(row) };
@@ -19,11 +19,11 @@ export async function getTourState(tourId: string) {
  * Marks a tour as seen for the current user (Finish, Skip, or X).
  */
 export async function markTourSeen(tourId: string) {
-  const user = await requireAuth();
+  const userId = await requireSessionUserId();
   await prisma.tourProgress.upsert({
-    where: { userId_tourId: { userId: user.id, tourId } },
+    where: { userId_tourId: { userId, tourId } },
     update: {},
-    create: { userId: user.id, tourId },
+    create: { userId, tourId },
   });
   return { success: true };
 }

@@ -13,6 +13,33 @@ export async function getSession() {
 }
 
 /**
+ * Retrieves the current authenticated user's ID from the JWT session without hitting the DB.
+ * Falls back to getCurrentUser() only if the token lacks `id`.
+ */
+export const getSessionUserId = cache(async (): Promise<string | null> => {
+  const session = await getSession();
+  if (!session?.user?.email) {
+    return null;
+  }
+  if (session.user.id) {
+    return session.user.id;
+  }
+  const user = await getCurrentUser();
+  return user?.id ?? null;
+});
+
+/**
+ * Enforces authentication using the JWT session ID (0 DB queries in the common case).
+ */
+export async function requireSessionUserId(): Promise<string> {
+  const userId = await getSessionUserId();
+  if (!userId) {
+    throw new Error("Unauthorized: You must be logged in to perform this action.");
+  }
+  return userId;
+}
+
+/**
  * Retrieves the current authenticated user record from the database.
  * React cache() dedupes across all callers within a single render/request
  * (page, layouts, requireAuth chains) — one DB query instead of 3-4.
@@ -23,13 +50,32 @@ export const getCurrentUser = cache(async () => {
     return null;
   }
 
-  // Shared include shape — defined once to avoid duplication
-  const userInclude = {
+  // Narrow projection — avoids fetching passwordHash, descriptions, and unused timestamps
+  const userSelect = {
+    id: true,
+    name: true,
+    email: true,
+    image: true,
     workspaceMembers: {
-      include: {
+      select: {
+        id: true,
+        workspaceId: true,
+        userId: true,
+        role: true,
+        joinedAt: true,
         workspace: {
-          include: {
-            organization: true,
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            organizationId: true,
+            organization: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
           },
         },
       },
@@ -38,7 +84,7 @@ export const getCurrentUser = cache(async () => {
 
   let user = await prisma.user.findUnique({
     where: { email: session.user.email },
-    include: userInclude,
+    select: userSelect,
   });
 
   // If user signed up via OAuth (Google/GitHub) and doesn't have a workspace yet, auto-provision
@@ -50,7 +96,7 @@ export const getCurrentUser = cache(async () => {
     // Re-fetch after provisioning — must be sequential (transaction must complete first)
     user = await prisma.user.findUnique({
       where: { email: session.user.email },
-      include: userInclude,
+      select: userSelect,
     });
   }
 

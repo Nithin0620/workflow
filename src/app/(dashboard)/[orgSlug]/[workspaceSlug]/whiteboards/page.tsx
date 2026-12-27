@@ -1,4 +1,4 @@
-import { requireWorkspaceMember } from "@/lib/auth/session";
+import { getCurrentUser, requireWorkspaceMember } from "@/lib/auth/session";
 import { getWorkspaceWhiteboards } from "@/actions/whiteboards";
 import { prisma } from "@/lib/db/prisma";
 import Link from "next/link";
@@ -25,25 +25,29 @@ interface WhiteboardsPageProps {
 export default async function WhiteboardsPage({ params }: WhiteboardsPageProps) {
   const { orgSlug, workspaceSlug } = await params;
 
-  const workspace = await prisma.workspace.findFirst({
-    where: {
-      slug: workspaceSlug,
-      organization: { slug: orgSlug },
-    },
-    include: {
-      projects: {
-        select: { id: true, name: true, key: true, color: true },
+  const [, workspace] = await Promise.all([
+    getCurrentUser(),
+    prisma.workspace.findFirst({
+      where: {
+        slug: workspaceSlug,
+        organization: { slug: orgSlug },
       },
-    },
-  });
+      include: {
+        projects: {
+          select: { id: true, name: true, key: true, color: true },
+        },
+      },
+    }),
+  ]);
 
   if (!workspace) {
     return <div className="p-8 text-neutral-400">Workspace not found</div>;
   }
 
-  await requireWorkspaceMember(workspace.id);
-
-  const { data: whiteboards = [] } = await getWorkspaceWhiteboards(workspace.id);
+  const [, { data: whiteboards = [] }] = await Promise.all([
+    requireWorkspaceMember(workspace.id),
+    getWorkspaceWhiteboards(workspace.id),
+  ]);
 
   return (
     <div className="flex h-screen flex-1 flex-col bg-black text-white overflow-y-auto">

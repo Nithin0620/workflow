@@ -26,11 +26,34 @@ export function OnboardingTour({ tourId }: OnboardingTourProps) {
     ran.current = true;
 
     (async () => {
+      const cacheKey = `workflow_tour_seen_${tourId}`;
+      try {
+        if (localStorage.getItem(cacheKey) === "1") return;
+      } catch {
+        // Ignore storage errors
+      }
+
       const res = await getTourState(tourId);
-      if (res.success && res.seen) return;
+      if (res.success && res.seen) {
+        try {
+          localStorage.setItem(cacheKey, "1");
+        } catch {
+          // Ignore storage errors
+        }
+        return;
+      }
       if (active.current?.isActive()) return;
 
-      active.current = buildTourDriver(tourId, { onFinish: () => markTourSeen(tourId) });
+      active.current = buildTourDriver(tourId, {
+        onFinish: () => {
+          try {
+            localStorage.setItem(cacheKey, "1");
+          } catch {
+            // Ignore storage errors
+          }
+          markTourSeen(tourId);
+        },
+      });
       active.current?.drive();
     })();
   }, [tourId]);

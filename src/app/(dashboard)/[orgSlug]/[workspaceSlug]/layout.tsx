@@ -36,10 +36,11 @@ const getCachedWorkspace = unstable_cache(
   { revalidate: 30, tags: ["workspace-layout"] }
 );
 
+import { fetchWorkspaceChannelsForUser } from "@/actions/discussions";
+
 const getCachedChannels = unstable_cache(
-  async (workspaceId: string) => {
-    const { getWorkspaceChannels } = await import("@/actions/discussions");
-    return getWorkspaceChannels(workspaceId);
+  async (workspaceId: string, userId: string) => {
+    return fetchWorkspaceChannelsForUser(workspaceId, userId);
   },
   ["workspace-channels"],
   { revalidate: 30, tags: ["workspace-channels"] }
@@ -67,7 +68,7 @@ export default async function WorkspaceLayout({
   const [workspace, discussionData] = await Promise.all([
     getCachedWorkspace(orgSlug, workspaceSlug, user.id),
     currentMembership
-      ? getCachedChannels(currentMembership.workspaceId)
+      ? getCachedChannels(currentMembership.workspaceId, user.id)
       : Promise.resolve({ workspaceChannels: [], projectGroups: [] }),
   ]);
 
