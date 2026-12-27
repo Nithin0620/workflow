@@ -48,10 +48,19 @@ function LoginForm() {
     searchParams.get("redirect") ||
     searchParams.get("returnTo");
   const callbackUrl = safeCallbackUrl(rawParam);
+  const urlError = searchParams.get("error");
+  const oauthErrorMessage = urlError
+    ? urlError === "OAuthAccountNotLinked"
+      ? "This email is already associated with another sign-in method."
+      : urlError === "AccessDenied"
+        ? "Access was denied by the OAuth provider."
+        : "Authentication failed. Please check your OAuth configuration and try again."
+    : null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const displayError = error || oauthErrorMessage;
 
   const handleCredentialsLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,10 +163,10 @@ function LoginForm() {
             </p>
           </div>
 
-          {error && (
+          {displayError && (
             <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-xs text-red-600 border border-red-200">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              <span>{displayError}</span>
             </div>
           )}
 
